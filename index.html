@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <title>Cyber HUD wallpaper</title>
+</head>
+<body>
+  <meta name="claude:search" content="A live sci-fi HUD phone wallpaper in cyan on black. It shows a large clock dial, week strip, battery, time online and an operator name plate, with falling binary rain and comets. Tap the three chips at the bottom to switch effects.">
+  <style>
+    /* layout: one full-screen canvas drawn on a 1080 x 2400 HUD grid */
+    :root { --bg: #000; color-scheme: dark; }
+    html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+    canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: manipulation; }
+  </style>
+  <canvas id="hud" role="img" aria-label="Live HUD wallpaper with clock, date, battery and operator ID"></canvas>
+  <script>
+  (() => {
+    const NAME = "RASHID AKHTAR", TAG = "HACKER";
+    const W = 1080, H = 2400, CX = 540, CY = 850;
+    const CYAN = "70,240,255", ICE = "232,254,255", AMBER = "255,180,84";
+    const c = (a, col = CYAN) => `rgba(${col},${a})`;
+    const COND = "'Roboto Condensed', sans-serif-condensed, Roboto, sans-serif";
+    const MONO = "ui-monospace, 'Roboto Mono', 'DejaVu Sans Mono', monospace";
+    const rad = d => (d - 90) * Math.PI / 180;
+    const two = n => String(n).padStart(2, "0");
+
+    const canvas = document.getElementById("hud"), ctx = canvas.getContext("2d");
+    const base = document.createElement("canvas"), bctx = base.getContext("2d");
+    const digits = document.createElement("canvas"), dctx = digits.getContext("2d");
+
+    const store = {
+      get(k, d) { try { const v = localStorage.getItem("hud." + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+      set(k, v) { try { localStorage.setItem("hud." + k, JSON.stringify(v)); } catch (e) {} }
+    };
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const fx = store.get("fx", { rain: !reduce, comets: !reduce, pulse: !reduce });
+    let first = store.get("first", 0);
+    if (!first) { first = Date.now(); store.set("first", first); }
+    let opens = 0;
+    function countOpen() {
+      const day = new Date().toDateString(), rec = store.get("opens", { day, n: 0 });
+      opens = (rec.day === day ? rec.n : 0) + 1;
+      store.set("opens", { day, n: opens });
+    }
+
+    let s = 1, ox = 0, oy = 0, baseKey = "", digitKey = "";
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const w = Math.max(1, Math.round(innerWidth * dpr)), h = Math.max(1, Math.round(innerHeight * dpr));
+      for (const cv of [canvas, base, digits]) { cv.width = w; cv.height = h; }
+      s = Math.min(w / W, h / H); ox = (w - W * s) / 2; oy = (h - H * s) / 2;
+      baseKey = digitKey = "";
+    }
+    const place = g => g.setTransform(s, 0, 0, s, ox, oy);
+    const glow = (g, blur, a = 0.9) => { g.shadowColor = c(a); g.shadowBlur = blur * s; };
+    const noGlow = g => { g.shadowBlur = 0; g.shadowColor = "transparent"; };
+    function text(g, str, x, y, size, o = {}) {
+      g.font = `${o.weight || 500} ${size}px ${o.font || COND}`;
+      g.fillStyle = c(o.alpha ?? 1, o.col || CYAN);
+      g.textAlign = o.align || "center"; g.textBaseline = "middle";
+      g.letterSpacing = (o.space || 0) + "px";
+      g.fillText(str, x, y);
+      g.letterSpacing = "0px";
+    }
+    function poly(g, pts) {
+      g.beginPath();
+      pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+      g.closePath();
+    }
+    function arc(g, r, a0, a1, width, style) {
+      g.beginPath(); g.arc(CX, CY, r, rad(a0), rad(a1));
+      g.lineWidth = width; g.strokeStyle = style; g.stroke();
+    }
+    function line(g, x0, y0, x1, y1, width, style) {
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1);
+      g.lineWidth = width; g.strokeStyle = style; g.stroke();
+    }
+
+    let cursorX = 700;
+    const PLATE = [[60, 1465], [960, 1465], [1020, 1525], [1020, 1765], [120, 1765], [60, 1705]];
+    function drawBase(now) {
+      const g = bctx;
+      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, base.width, base.height); place(g);
+
+      text(g, now.toLocaleDateString("en-US", { month: "long", year: "numeric" }).toUpperCase(), 540, 172, 46, { space: 10, weight: 600 });
+      const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (now.getDay() + 6) % 7);
+      ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"].forEach((name, i) => {
+        const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+        const x = 75 + i * 134, today = d.toDateString() === now.toDateString();
+        poly(g, [[x, 225], [x + 108, 225], [x + 126, 243], [x + 126, 362], [x, 362]]);
+        g.fillStyle = "rgba(0,0,0,0.92)"; g.fill();
+        if (today) { g.fillStyle = c(0.22); g.fill(); }
+        if (today) glow(g, 18);
+        g.lineWidth = today ? 4 : 2; g.strokeStyle = c(today ? 1 : 0.25); g.stroke(); noGlow(g);
+        text(g, name, x + 63, 262, 28, { alpha: today ? 1 : 0.55, space: 2 });
+        text(g, two(d.getDate()), x + 63, 322, 52, { alpha: today ? 1 : 0.65, col: today ? ICE : CYAN, weight: today ? 700 : 400 });
+      });
+
+      g.beginPath(); g.arc(CX, CY, 242, 0, 7); g.fillStyle = "rgba(0,0,0,0.85)"; g.fill();
+      const grad = g.createRadialGradient(CX, CY, 130, CX, CY, 242);
+      grad.addColorStop(0, c(0)); grad.addColorStop(1, c(0.17));
+      g.fillStyle = grad; g.fill();
+      glow(g, 22); arc(g, 242, 0, 360, 3, c(0.95)); noGlow(g);
+      arc(g, 400, 0, 360, 2, c(0.22));
+      arc(g, 344, 0, 360, 2, c(0.16));
+      for (const a of [90, 270]) {
+        const dir = a === 90 ? 1 : -1;
+        line(g, CX + dir * 404, CY, CX + dir * 468, CY, 3, c(0.6));
+        g.fillStyle = c(0.9); g.fillRect(CX + dir * 468 - 7, CY - 7, 14, 14);
+      }
+
+      poly(g, PLATE); g.fillStyle = "rgba(0,0,0,0.93)"; g.fill(); g.fillStyle = c(0.07); g.fill();
+      glow(g, 18); g.lineWidth = 3; g.strokeStyle = c(0.9); g.stroke(); noGlow(g);
+      text(g, "OPERATOR ID", 105, 1518, 34, { align: "left", space: 8, alpha: 0.75 });
+      text(g, "ACCESS: ROOT", 950, 1518, 30, { align: "right", space: 4, col: AMBER });
+      line(g, 105, 1552, 975, 1552, 2, c(0.3));
+      glow(g, 24);
+      text(g, NAME, 540, 1620, 92, { font: MONO, weight: 700, col: ICE, space: 2 });
+      text(g, TAG, 540, 1712, 70, { font: MONO, weight: 700, space: 22 });
+      noGlow(g);
+      g.font = `700 70px ${MONO}`; g.letterSpacing = "22px";
+      cursorX = 540 + g.measureText(TAG).width / 2 - 6;
+      g.letterSpacing = "0px";
+
+      poly(g, [[60, 1810], [1020, 1810], [1020, 2062], [60, 2062]]);
+      g.fillStyle = "rgba(0,0,0,0.92)"; g.fill(); g.lineWidth = 2; g.strokeStyle = c(0.28); g.stroke();
+      line(g, 345, 1835, 345, 2037, 2, c(0.28));
+      line(g, 775, 1835, 775, 2037, 2, c(0.28));
+      text(g, "BATTERY", 202, 1855, 30, { space: 6, alpha: 0.65 });
+      text(g, "TIME ONLINE", 560, 1855, 30, { space: 6, alpha: 0.65 });
+      text(g, "OPENED", 897, 1855, 30, { space: 6, alpha: 0.65 });
+      text(g, "TODAY", 897, 2015, 28, { space: 6, alpha: 0.5 });
+    }
+
+    const SEG = { 0: "abcdef", 1: "bc", 2: "abged", 3: "abgcd", 4: "fgbc", 5: "afgcd", 6: "afgedc", 7: "abc", 8: "abcdefg", 9: "abfgcd" };
+    function digit(g, ch, x, y, w, h) {
+      const t = 17, gap = 2.5, k = t / 2;
+      const L = x + k, R = x + w - k, T = y + k, M = y + h / 2, B = y + h - k;
+      const hz = yy => [[L + gap, yy], [L + gap + k, yy - k], [R - gap - k, yy - k], [R - gap, yy], [R - gap - k, yy + k], [L + gap + k, yy + k]];
+      const vt = (xx, a, b) => [[xx, a + gap], [xx + k, a + gap + k], [xx + k, b - gap - k], [xx, b - gap], [xx - k, b - gap - k], [xx - k, a + gap + k]];
+      const shapes = { a: hz(T), g: hz(M), d: hz(B), f: vt(L, T, M), b: vt(R, T, M), e: vt(L, M, B), c: vt(R, M, B) };
+      for (const [key, pts] of Object.entries(shapes)) {
+        const on = SEG[ch].includes(key);
+        poly(g, pts);
+        if (on) glow(g, 12);
+        g.fillStyle = on ? c(1) : c(0.08); g.fill(); noGlow(g);
+      }
+    }
+    const DW = 84, DH = 150, GAP = 14, COLON = 30;
+    const DX = CX - (4 * DW + 4 * GAP + COLON) / 2;
+    function drawDigits(now) {
+      const g = dctx;
+      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, digits.width, digits.height); place(g);
+      const str = two(now.getHours() % 12 || 12) + two(now.getMinutes());
+      const xs = [DX, DX + DW + GAP, DX + 2 * DW + 3 * GAP + COLON, DX + 3 * DW + 4 * GAP + COLON];
+      xs.forEach((x, i) => digit(g, str[i], x, CY - DH / 2, DW, DH));
+      text(g, now.getHours() < 12 ? "AM" : "PM", CX, CY - 130, 44, { space: 8, col: ICE, weight: 700 });
+      const day = now.toLocaleDateString("en-GB", { weekday: "short" }).toUpperCase();
+      const mon = now.toLocaleDateString("en-US", { month: "short" }).toUpperCase();
+      text(g, `${day} ${two(now.getDate())} ${mon}`, CX, CY + 125, 40, { space: 6 });
+    }
+
+    const rain = Array.from({ length: 27 }, (_, i) => ({
+      x: 20 + i * 40, y: Math.random() * H, v: 80 + Math.random() * 170, n: 6 + Math.random() * 11 | 0,
+      ch: Array.from({ length: 23 }, () => Math.random() < 0.5 ? "0" : "1")
+    }));
+    function drawRain(dt) {
+      ctx.font = `700 26px ${MONO}`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      for (const d of rain) {
+        d.y += d.v * dt;
+        if (d.y - d.n * 34 > H) d.y = -Math.random() * 500;
+        const head = Math.floor(d.y / 34);
+        for (let k = 0; k < d.n; k++) {
+          const row = head - k;
+          if (row < 0 || row > H / 34) continue;
+          ctx.fillStyle = k === 0 ? c(0.65, ICE) : c(0.3 * (1 - k / d.n));
+          ctx.fillText(d.ch[row % 23], d.x, row * 34);
+        }
+      }
+    }
+    let comets = [], nextComet = 0;
+    function drawComets(t, dt) {
+      if (t > nextComet) {
+        comets.push({ x: 350 + Math.random() * 950, y: Math.random() * 1100, age: 0 });
+        nextComet = t + 0.9 + Math.random() * 2.2;
+      }
+      comets = comets.filter(m => m.age < 1.5);
+      ctx.lineCap = "round";
+      for (const m of comets) {
+        m.age += dt; m.x -= 640 * dt; m.y += 370 * dt;
+        const a = m.age < 0.2 ? m.age / 0.2 : Math.max(0, 1 - (m.age - 0.2) / 1.3);
+        const g = ctx.createLinearGradient(m.x, m.y, m.x + 210, m.y - 121);
+        g.addColorStop(0, c(a, ICE)); g.addColorStop(0.3, c(a * 0.55)); g.addColorStop(1, c(0));
+        line(ctx, m.x, m.y, m.x + 210, m.y - 121, 5, g);
+        ctx.beginPath(); ctx.arc(m.x, m.y, 7, 0, 7); ctx.fillStyle = c(a, ICE); ctx.fill();
+      }
+      ctx.lineCap = "butt";
+    }
+
+    let heading = null;
+    function onTurn(e) {
+      let h = null;
+      if (typeof e.webkitCompassHeading === "number") h = e.webkitCompassHeading;
+      else if (e.absolute && e.alpha !== null) h = (360 - e.alpha) % 360;
+      if (h === null) return;
+      heading = heading === null ? h : (heading + (((h - heading + 540) % 360) - 180) * 0.25 + 360) % 360;
+    }
+    addEventListener("deviceorientationabsolute", onTurn);
+    addEventListener("deviceorientation", onTurn);
+
+    function drawStrip(t) {
+      const Y = 1350;
+      if (heading === null) {
+        text(ctx, "SIGNAL", 70, 1285, 28, { align: "left", space: 8, alpha: 0.55 });
+        ctx.beginPath();
+        for (let x = 70; x <= 1010; x += 5) {
+          const env = Math.exp(-(((x - 540) / 270) ** 2));
+          const y = Y + env * (40 * Math.sin(x * 0.045 + t * 5) + 15 * Math.sin(x * 0.13 - t * 9)) + 3 * Math.sin(x * 0.3 + t * 3);
+          x === 70 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+        }
+        glow(ctx, 14); ctx.lineWidth = 3; ctx.strokeStyle = c(0.85); ctx.stroke(); noGlow(ctx);
+        return;
+      }
+      text(ctx, `HEADING ${Math.round(heading) % 360}°`, 540, 1285, 32, { space: 6 });
+      const names = { 0: "N", 45: "NE", 90: "E", 135: "SE", 180: "S", 225: "SW", 270: "W", 315: "NW" };
+      for (let d = Math.ceil((heading - 90) / 5) * 5; d <= heading + 90; d += 5) {
+        const x = 540 + (d - heading) * 5, n = (d + 360) % 360;
+        if (names[n]) text(ctx, names[n], x, Y + 34, 34, { col: n === 0 ? AMBER : CYAN, weight: 700 });
+        line(ctx, x, Y - 24, x, Y - 24 + (names[n] ? 34 : 16), names[n] ? 4 : 2, c(names[n] ? 1 : 0.5));
+      }
+      poly(ctx, [[540, Y - 30], [526, Y - 52], [554, Y - 52]]); ctx.fillStyle = c(1, AMBER); ctx.fill();
+    }
+
+    let batt = null;
+    if (navigator.getBattery) navigator.getBattery().then(b => { batt = b; }).catch(() => {});
+
+    const CHIPS = [["rain", "RAIN"], ["comets", "COMETS"], ["pulse", "PULSE"]];
+    canvas.addEventListener("pointerdown", e => {
+      const r = canvas.getBoundingClientRect();
+      const x = ((e.clientX - r.left) * canvas.width / r.width - ox) / s;
+      const y = ((e.clientY - r.top) * canvas.height / r.height - oy) / s;
+      CHIPS.forEach(([key], i) => {
+        const cx = 90 + i * 310;
+        if (x >= cx && x <= cx + 280 && y >= 2120 && y <= 2216) { fx[key] = !fx[key]; store.set("fx", fx); }
+      });
+    });
+
+    function render(t, dt) {
+      const now = new Date(), dayKey = now.toDateString();
+      if (dayKey !== baseKey) { drawBase(now); baseKey = dayKey; }
+      const minKey = `${dayKey} ${now.getHours()}:${now.getMinutes()}`;
+      if (minKey !== digitKey) { drawDigits(now); digitKey = minKey; }
+
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = "#000"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      place(ctx);
+      if (fx.rain) drawRain(dt);
+      if (fx.comets) drawComets(t, dt); else comets = [];
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(base, 0, 0); ctx.drawImage(digits, 0, 0); place(ctx);
+
+      const sec = now.getSeconds(), spin = (t * 14) % 360;
+      for (let i = 0; i < 60; i++) {
+        const a = rad(i * 6), major = i % 5 === 0, r0 = major ? 354 : 366;
+        line(ctx, CX + Math.cos(a) * r0, CY + Math.sin(a) * r0, CX + Math.cos(a) * 390, CY + Math.sin(a) * 390,
+          major ? 8 : 4, i === sec ? c(1, AMBER) : c(i < sec ? 0.95 : 0.18));
+      }
+      for (const [a, b] of [[0, 78], [112, 150], [196, 300]]) arc(ctx, 320, spin + a, spin + b, 16, c(0.72));
+      ctx.setLineDash([4, 15]); arc(ctx, 294, -spin * 1.6, 360 - spin * 1.6, 8, c(0.45)); ctx.setLineDash([]);
+      const dayPart = (now.getHours() * 3600 + now.getMinutes() * 60 + sec) / 86400;
+      arc(ctx, 266, 0, 360, 9, c(0.1));
+      glow(ctx, 16); arc(ctx, 266, 0, Math.max(1, dayPart * 360), 9, c(1)); noGlow(ctx);
+      text(ctx, `DAY ${two(Math.floor(dayPart * 100))}%`, CX, CY + 175, 28, { space: 5, alpha: 0.65 });
+      if (now.getMilliseconds() < 600) {
+        ctx.fillStyle = c(1);
+        const x = DX + 2 * DW + 2 * GAP + COLON / 2;
+        ctx.fillRect(x - 8, CY - 38, 16, 16); ctx.fillRect(x - 8, CY + 22, 16, 16);
+      }
+
+      drawStrip(t);
+
+      if (!reduce && t % 7 < 0.16) {
+        for (let i = 0; i < 4; i++) {
+          const y = oy + (1580 + Math.random() * 145) * s, h = (6 + Math.random() * 20) * s;
+          const x = ox + 125 * s, w = 870 * s, dx = (Math.random() - 0.5) * 56 * s;
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.fillStyle = "#000"; ctx.fillRect(x, y, w, h);
+          ctx.drawImage(base, x, y, w, h, x + dx, y, w, h);
+          place(ctx);
+        }
+      }
+      if (now.getMilliseconds() < 550) { ctx.fillStyle = c(1); ctx.fillRect(cursorX, 1684, 34, 56); }
+
+      const level = batt ? batt.level : null;
+      text(ctx, level === null ? "--" : `${Math.round(level * 100)}%`, 202, 1933, 80, { col: ICE, weight: 700 });
+      for (let i = 0; i < 10; i++) {
+        const lit = level !== null && i < Math.round(level * 10);
+        const wave = batt && batt.charging && lit && Math.floor(t * 8) % 14 === i;
+        ctx.fillStyle = wave ? c(1, ICE) : c(lit ? 0.9 : 0.15);
+        ctx.fillRect(98 + i * 21, 1996, 17, 30);
+      }
+      const up = Math.max(0, Math.floor((Date.now() - first) / 1000));
+      text(ctx, `${Math.floor(up / 86400)}d ${two(Math.floor(up / 3600) % 24)}:${two(Math.floor(up / 60) % 60)}:${two(up % 60)}`, 560, 1948, 62, { col: ICE, weight: 700 });
+      text(ctx, String(opens), 897, 1940, 84, { col: ICE, weight: 700 });
+
+      CHIPS.forEach(([key, label], i) => {
+        const x = 90 + i * 310, on = fx[key];
+        poly(ctx, [[x + 24, 2126], [x + 280, 2126], [x + 256, 2210], [x, 2210]]);
+        ctx.fillStyle = "rgba(0,0,0,0.92)"; ctx.fill();
+        if (on) { ctx.fillStyle = c(0.22); ctx.fill(); }
+        ctx.lineWidth = 3; ctx.strokeStyle = c(on ? 0.95 : 0.25); ctx.stroke();
+        text(ctx, label, x + 140, 2170, 34, { space: 7, alpha: on ? 1 : 0.4, weight: 700 });
+      });
+
+      const p = fx.pulse ? 0.6 + 0.4 * Math.sin(t * 1.7) : 0.75;
+      ctx.lineWidth = 2; ctx.strokeStyle = c(0.28 * p); ctx.strokeRect(22, 22, W - 44, H - 44);
+      glow(ctx, 30, p);
+      for (const [x, y, dx, dy] of [[22, 22, 1, 1], [W - 22, 22, -1, 1], [22, H - 22, 1, -1], [W - 22, H - 22, -1, -1]]) {
+        ctx.beginPath(); ctx.moveTo(x, y + dy * 120); ctx.lineTo(x, y); ctx.lineTo(x + dx * 120, y);
+        ctx.lineWidth = 9; ctx.strokeStyle = c(p); ctx.stroke();
+      }
+      noGlow(ctx);
+    }
+
+    let running = false, last = 0;
+    function frame(ms) {
+      if (!running) return;
+      requestAnimationFrame(frame);
+      if (ms - last < 32) return;
+      const dt = Math.min((ms - last) / 1000, 0.05);
+      last = ms;
+      render(ms / 1000, dt);
+    }
+    function start() {
+      if (running) return;
+      running = true; last = performance.now() - 40;
+      requestAnimationFrame(frame);
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) running = false; else { countOpen(); start(); }
+    });
+    addEventListener("resize", resize);
+    countOpen();
+    resize();
+    start();
+  })();
+  </script>
+</body>
+</html>
